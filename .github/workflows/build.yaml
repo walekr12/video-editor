@@ -1,0 +1,221 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g., v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+env:
+  CARGO_TERM_COLOR: always
+  BINARY_NAME: video-editor
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-action@stable
+
+      - name: Install FFmpeg
+        run: |
+          choco install ffmpeg -y
+          ffmpeg -version
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - name: Build Release
+        run: cargo build --release
+
+      - name: Package Windows
+        run: |
+          mkdir -p release
+          cp target/release/${{ env.BINARY_NAME }}.exe release/
+          cd release
+          7z a -tzip ../video-editor-windows-x64.zip *
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-editor-windows-x64
+          path: video-editor-windows-x64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ffmpeg \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libssl-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-action@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: linux-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: linux-cargo-
+
+      - name: Build Release
+        run: cargo build --release
+
+      - name: Package Linux
+        run: |
+          mkdir -p release
+          cp target/release/${{ env.BINARY_NAME }} release/
+          chmod +x release/${{ env.BINARY_NAME }}
+          tar -czvf video-editor-linux-x64.tar.gz -C release .
+
+      - name: Upload Linux Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-editor-linux-x64
+          path: video-editor-linux-x64.tar.gz
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          brew install ffmpeg
+          ffmpeg -version
+
+      - name: Install Rust
+        uses: dtolnay/rust-action@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: macos-cargo-
+
+      - name: Build Release
+        run: cargo build --release
+
+      - name: Package macOS
+        run: |
+          mkdir -p release
+          cp target/release/${{ env.BINARY_NAME }} release/
+          chmod +x release/${{ env.BINARY_NAME }}
+          tar -czvf video-editor-macos-x64.tar.gz -C release .
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-editor-macos-x64
+          path: video-editor-macos-x64.tar.gz
+
+  release:
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Display artifacts
+        run: ls -la artifacts/
+
+      - name: Get version
+        id: get_version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "VERSION=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ steps.get_version.outputs.VERSION }}
+          name: Video Editor ${{ steps.get_version.outputs.VERSION }}
+          body: |
+            ## 🎬 视频编辑器 (Video Editor) ${{ steps.get_version.outputs.VERSION }}
+            
+            ### 📦 下载
+            
+            | 平台 | 文件 |
+            |------|------|
+            | Windows x64 | `video-editor-windows-x64.zip` |
+            | Linux x64 | `video-editor-linux-x64.tar.gz` |
+            | macOS x64 | `video-editor-macos-x64.tar.gz` |
+            
+            ### ⚠️ 运行要求
+            
+            - 需要安装 **FFmpeg** 并添加到系统 PATH
+            
+            ### 🔧 Windows 安装 FFmpeg
+            ```powershell
+            # 使用 Chocolatey
+            choco install ffmpeg
+            
+            # 或使用 Winget
+            winget install ffmpeg
+            ```
+            
+            ### 🔧 Linux 安装 FFmpeg
+            ```bash
+            # Ubuntu/Debian
+            sudo apt install ffmpeg
+            
+            # Fedora
+            sudo dnf install ffmpeg
+            ```
+            
+            ### 🔧 macOS 安装 FFmpeg
+            ```bash
+            brew install ffmpeg
+            ```
+          draft: false
+          prerelease: false
+          files: |
+            artifacts/video-editor-windows-x64/video-editor-windows-x64.zip
+            artifacts/video-editor-linux-x64/video-editor-linux-x64.tar.gz
+            artifacts/video-editor-macos-x64/video-editor-macos-x64.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
