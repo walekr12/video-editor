@@ -19,6 +19,38 @@ mod utils;
 
 use app::VideoEditorApp;
 
+/// Setup fonts with Chinese support
+fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    
+    // Load a Chinese font - using SourceHanSansCN or similar
+    // We'll embed a subset of NotoSansSC for Chinese support
+    fonts.font_data.insert(
+        "chinese_font".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/NotoSansSC-Regular.ttf"
+        ))),
+    );
+    
+    // Add Chinese font as fallback for proportional text
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .push("chinese_font".to_owned());
+    
+    // Add Chinese font as fallback for monospace text
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .push("chinese_font".to_owned());
+    
+    ctx.set_fonts(fonts);
+    
+    info!("Fonts loaded with Chinese support");
+}
+
 /// Setup panic hook to log crashes to file
 fn setup_panic_hook() {
     panic::set_hook(Box::new(|panic_info| {
@@ -132,7 +164,8 @@ fn main() -> Result<()> {
         "Video Editor",
         native_options,
         Box::new(|cc| {
-            // Setup custom fonts and styles
+            // Setup custom fonts with Chinese support
+            setup_fonts(&cc.egui_ctx);
             egui_extras::install_image_loaders(&cc.egui_ctx);
             
             match VideoEditorApp::new(cc, export_dir) {
